@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT-0
+---
+
+- include_tasks: debian/main.yml
+  when: ansible_os_family == 'Debian' or ansible_os_family == 'Ubuntu'
+
+- include_tasks: redhat/main.yml
+  when: ansible_os_family == 'RedHat' or ansible_os_family == 'CentOS'

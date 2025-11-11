@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: MIT-0
+---
+
+- name: Ensure /etc/gai.conf exists on RedHat
+  ansible.builtin.copy:
+    dest: /etc/gai.conf
+    content: "precedence ::ffff:0:0/96  100"
+    owner: root
+    group: root
+    mode: '0644'
+   
+
+- name: Clean DNF cache (RedHat)
+  ansible.builtin.command: dnf clean all
+
+- name: Refresh package metadata (RedHat)
+  ansible.builtin.dnf:
+    update_cache: true
+  register: dnf_cache_result
+  retries: 3
+  delay: 10
+  until: dnf_cache_result is succeeded
+  failed_when: false
+  changed_when: false
+
+- name: Ensure dnf-plugins-core is installed (Rocky/Alma/CentOS Stream)
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
+    state: present
+  when: ansible_distribution in ['Rocky', 'AlmaLinux', 'CentOS Stream']
+
+- name: Enable BaseOS and AppStream repos (Rocky/Alma/CentOS Stream)
+  ansible.builtin.command: dnf config-manager --set-enabled baseos appstream
+  register: enable_rhel_repos
+  changed_when: false
+  failed_when: false
+  when: ansible_distribution in ['Rocky', 'AlmaLinux', 'CentOS Stream']
+
+- name: "Preflight: verify BaseOS/AppStream are reachable (RedHat-family)"
+  ansible.builtin.dnf:
+    update_cache: true
+  register: repo_cache
+  retries: 3
+  delay: 10
+  until: repo_cache is succeeded
+  failed_when: repo_cache is failed
+
+- name: NATS - Ensure Docker is installed (RedHat)
+  ansible.builtin.yum_repository:
+    name: docker-ce-stable
+    description: Docker CE Stable - $basearch
+    baseurl: https://download.docker.com/linux/centos/$releasever/$basearch/stable
+    enabled: true
+    gpgcheck: true
+    gpgkey: https://download.docker.com/linux/centos/gpg
+
+- name: NATS - Install Docker CE packages (RedHat)
+  ansible.builtin.dnf:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+  when: ansible_virtualization_type != 'docker'
+
+- name: NATS - Ensure Docker service is running
+  block:
+    - name: Check if Docker socket exists
+      ansible.builtin.stat:
+        path: /var/run/docker.sock
+      register: docker_socket
+
+    - name: Start and enable Docker service
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+      when:
+        - docker_socket.stat.exists == false
+        - ansible_virtualization_type != 'docker'
+
+
+- name: NATS - Ensure nats user exists
+  ansible.builtin.user:
+    name: nats
+    system: yes
+    create_home: no
+    shell: /usr/sbin/nologin
+
+- name: NATS - Ensure configuration directory exists
+  ansible.builtin.file:
+    path: "{{ nats_conf_path }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Ensure data directory exists
+  ansible.builtin.file:
+    path: "{{ nats_data_path }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Ensure log directory exists
+  ansible.builtin.file:
+    path: "{{ nats_log_path }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Ensure TLS directory exists
+  when: nats_tls_enable | bool
+  ansible.builtin.file:
+    path: "{{ nats_tls_dir }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Render configuration
+  ansible.builtin.template:
+    src: "nats.conf.j2"
+    dest: "{{ nats_conf_path }}/nats.conf"
+    owner: nats
+    group: nats
+    mode: '0644'
+  notify: Restart nats container
+
+- name: NATS - Allow ports via firewalld (RedHat-family)
+  when:
+    - nats_manage_firewall | bool
+  ansible.builtin.firewalld:
+    port: "{{ item }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop:
+    - "{{ nats_port_client }}"
+    - "{{ nats_port_cluster }}"
+    - "{{ nats_port_monitoring }}"
+
+- name: NATS - Run container
+  community.docker.docker_container:
+    name: "{{ nats_container_name }}"
+    image: "{{ nats_image_name }}"
+    network_mode: "{{ nats_network_mode }}"
+    command:
+      - "-c"
+      - "/etc/nats/nats.conf"
+    env:
+      TZ: "{{ nats_timezone }}"
+    volumes:
+      - "{{ nats_conf_path }}:/etc/nats:ro"
+      - "{{ nats_data_path }}:/data"
+      - "{{ nats_log_path }}:/var/log/nats"
+    published_ports:
+      - "{{ nats_port_client }}:{{ nats_port_client }}"
+      - "{{ nats_port_cluster }}:{{ nats_port_cluster }}"
+      - "{{ nats_port_monitoring }}:{{ nats_port_monitoring }}"
+    restart_policy: "{{ nats_restart_policy }}"
+    state: started
+    recreate: false
+    pull: false
+    comparisons:
+      '*': strict          # <-- deep-compare config before changing
+  tags:
+    - nats
+
+- name: NATS - Healthcheck (wait until monitoring endpoint is up)
+  ansible.builtin.uri:
+    url: "http://localhost:{{ nats_port_monitoring }}/varz"
+    status_code: 200
+  register: nats_health
+  retries: 5
+  delay: 5
+  until: nats_health.status == 200

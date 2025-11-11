@@ -1,0 +1,37 @@
+---
+driver:
+  name: docker
+
+platforms:
+  - name: ubuntu24
+    image: registry.code.is.sa/internal/dockerhub/ansible/ansible-molecule:1.0.2
+    privileged: true
+    pre_build_image: true
+    command: ["sh", "-c", "dockerd --storage-driver=overlay2 & sleep infinity"]
+    tmpfs:
+      - /run
+      - /var/lib/docker
+
+provisioner:
+  name: ansible
+  playbooks:
+    create: create.yml
+    converge: converge.yml
+    destroy: destroy.yml
+    verify: verify.yml
+  inventory:
+    host_vars:
+      ubuntu24:
+        ansible_user: root
+
+verifier:
+  name: ansible
+
+scenario:
+  name: default
+  test_sequence:
+    - destroy
+    - create
+    - converge
+    - idempotence
+    - destroy

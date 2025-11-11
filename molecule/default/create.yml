@@ -1,0 +1,25 @@
+---
+- name: Create stage
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Create molecule instance(s)
+      community.docker.docker_container:
+        name: "{{ item.name }}"
+        image: "{{ item.image }}"
+        state: started
+        command: "{{ item.command }}"
+        privileged: "{{ item.privileged }}"
+        tmpfs: "{{ item.tmpfs }}"
+      with_items: "{{ molecule_yml.platforms }}"
+    
+    - name: Wait for containers to be fully up
+      ansible.builtin.wait_for:
+        timeout: 10
+
+    - name: Install Python inside each running container
+      ansible.builtin.command: >
+        docker exec {{ item.name }} sh -c "apt-get update && apt-get install -y python3 python3-pip"
+      with_items: "{{ molecule_yml.platforms }}"
+      changed_when: false

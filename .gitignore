@@ -1,0 +1,5 @@
+vagrantFile
+setup-nats.yml
+ansible.cfg
+inventory.ini
+venv

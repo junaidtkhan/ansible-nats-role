@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT-0
+
+server_name: {{ nats_server_name }}
+
+port: {{ nats_port_client }}
+http: {{ nats_port_monitoring }}
+
+# -------------------------
+# Logging
+# -------------------------
+log_file: "{{ nats_log_file }}"
+debug: {{ nats_debug | lower }}
+trace: {{ nats_trace | lower }}
+
+{% if nats_auth_enable %}
+authorization: {
+  users: [
+    { user: "{{ nats_username }}", password: "{{ nats_password }}" }
+  ]
+}
+{% endif %}
+
+{% if nats_jetstream_enable %}
+jetstream: {
+  store_dir: "{{ nats_store_dir }}"
+  max_mem_store: {{ nats_store_total_memory }}
+  max_file_store: {{ nats_store_file_size }}
+}
+{% endif %}
+
+{% if nats_tls_enable %}
+tls: {
+  cert_file: "{{ nats_tls_cert_file }}"
+  key_file: "{{ nats_tls_key_file }}"
+  ca_file: "{{ nats_tls_ca_file }}"
+}
+{% endif %}
+
+{% if nats_cluster_enable %}
+cluster: {
+  name: "{{ nats_cluster_name }}"
+  port: {{ nats_port_cluster }}
+  {% if nats_cluster_routes | length > 0 %}
+  routes: [
+  {% for r in nats_cluster_routes %}
+    "{{ r }}"{% if not loop.last %},{% endif %}
+  {% endfor %}
+  ]
+  {% endif %}
+}
+{% endif %}

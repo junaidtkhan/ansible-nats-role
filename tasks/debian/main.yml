@@ -1,0 +1,133 @@
+  # SPDX-License-Identifier: MIT-0
+---
+
+- name: Prefer IPv4 over IPv6
+  ansible.builtin.copy:
+    dest: /etc/gai.conf
+    content: "precedence ::ffff:0:0/96  100"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: NATS - Ensure Docker is installed (Debian)
+  ansible.builtin.apt:
+    name: docker.io
+    state: present
+    update_cache: true
+  when: ansible_virtualization_type != 'docker'
+
+
+- name: NATS - Ensure Docker service is running
+  block:
+    - name: Check if Docker socket exists
+      ansible.builtin.stat:
+        path: /var/run/docker.sock
+      register: docker_socket
+
+    - name: Start and enable Docker service
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+      when:
+        - docker_socket.stat.exists == false
+        - ansible_virtualization_type != 'docker'
+
+
+- name: NATS - Ensure nats user exists
+  ansible.builtin.user:
+    name: nats
+    system: yes
+    create_home: no
+    shell: /usr/sbin/nologin
+
+- name: NATS - Ensure configuration directory exists
+  ansible.builtin.file:
+    path: "{{ nats_conf_path }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Ensure data directory exists
+  ansible.builtin.file:
+    path: "{{ nats_data_path }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Ensure log directory exists
+  ansible.builtin.file:
+    path: "{{ nats_log_path }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Ensure TLS directory exists
+  when: nats_tls_enable | bool
+  ansible.builtin.file:
+    path: "{{ nats_tls_dir }}"
+    owner: nats
+    group: nats
+    mode: '0755'
+    state: directory
+
+- name: NATS - Render configuration
+  ansible.builtin.template:
+    src: "nats.conf.j2"
+    dest: "{{ nats_conf_path }}/nats.conf"
+    owner: nats
+    group: nats
+    mode: '0644'
+  notify: Restart nats container
+
+- name: NATS - Allow ports via UFW (Debian-family)
+  when:
+    - nats_manage_firewall | bool
+  ansible.builtin.ufw:
+    rule: allow
+    src: "{{ nats_allowed_subnet }}"
+    port: "{{ item }}"
+  loop:
+    - "{{ nats_port_client }}"
+    - "{{ nats_port_cluster }}"
+    - "{{ nats_port_monitoring }}"
+
+
+- name: NATS - Run container
+  community.docker.docker_container:
+    name: "{{ nats_container_name }}"
+    image: "{{ nats_image_name }}"
+    network_mode: "{{ nats_network_mode }}"
+    command:
+      - "-c"
+      - "/etc/nats/nats.conf"
+    env:
+      TZ: "{{ nats_timezone }}"
+    volumes:
+      - "{{ nats_conf_path }}:/etc/nats:ro"
+      - "{{ nats_data_path }}:/data"
+      - "{{ nats_log_path }}:/var/log/nats"
+    published_ports:
+      - "{{ nats_port_client }}:{{ nats_port_client }}"
+      - "{{ nats_port_cluster }}:{{ nats_port_cluster }}"
+      - "{{ nats_port_monitoring }}:{{ nats_port_monitoring }}"
+    restart_policy: "{{ nats_restart_policy }}"
+    state: started
+    recreate: false        # <-- don't recreate if already matching
+    pull: false            # <-- avoid marking changed on every run
+    comparisons:
+      '*': strict          # <-- deep-compare config before changing
+  tags:
+    - nats
+
+- name: NATS - Healthcheck (wait until monitoring endpoint is up)
+  ansible.builtin.uri:
+    url: "http://localhost:{{ nats_port_monitoring }}/varz"
+    status_code: 200
+  register: nats_health
+  retries: 5
+  delay: 5
+  until: nats_health.status == 200

@@ -1,0 +1,9 @@
+#SPDX-License-Identifier: MIT-0
+---
+
+- name: Restart nats container
+  docker_container:
+    name: "{{ nats_container_name }}"
+    state: started
+    restart: true
+  become: true

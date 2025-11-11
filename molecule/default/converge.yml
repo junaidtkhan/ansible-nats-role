@@ -1,0 +1,37 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+
+  vars:
+    # Disable firewall changes inside the Molecule container
+    nats_manage_firewall: false
+    # Keep clustering off for a single-instance test
+    nats_cluster_enable: false
+
+  pre_tasks:
+    - name: Update apt cache (Debian/Ubuntu)
+      apt:
+        update_cache: true
+      when: ansible_os_family == 'Debian'
+
+    - name: Ensure Ansible is installed (Debian/Ubuntu)
+      apt:
+        name: ansible
+        state: present
+      when: ansible_os_family == 'Debian'
+
+    - name: Ensure Python pip is present (Debian/Ubuntu)
+      apt:
+        name: python3-pip
+        state: present
+      when: ansible_os_family == 'Debian'
+
+    - name: Install Docker SDK for Python (docker-py)
+      pip:
+        name: docker
+        executable: pip3
+
+  roles:
+    - role: ../../../ansible-role-nats
+

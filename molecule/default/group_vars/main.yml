@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: MIT-0
+---
+
+# -------------------------
+# General Server Settings
+# -------------------------
+nats_server_name: "nats-{{ (groups['nats_servers'] | list).index(inventory_hostname) + 1 if ('nats_servers' in groups and inventory_hostname in groups['nats_servers']) else 1 }}"
+nats_timezone: "UTC"
+
+# Ports
+nats_port_client: 4222        # client connections
+nats_port_cluster: 6222       # cluster connections
+nats_port_monitoring: 8222    # monitoring API
+
+# Container settings
+nats_image_name: "nats:2.11.8-linux"
+nats_container_name: "nats"
+nats_restart_policy: "always"
+nats_network_mode: "bridge"
+
+# -------------------------
+# Paths
+# -------------------------
+nats_conf_path: /etc/nats
+nats_data_path: /var/lib/nats
+nats_log_path: /var/log/nats
+nats_tls_dir: /etc/nats/tls
+
+# -------------------------
+# Authentication
+# -------------------------
+nats_auth_enable: false
+nats_username: "natsuser"
+nats_password: "natspass"
+
+# -------------------------
+# JetStream
+# -------------------------
+nats_jetstream_enable: true
+nats_store_dir: "{{ nats_data_path }}"
+nats_store_total_memory: "1Gb"   # RAM used for message cache
+nats_store_file_size: "2Gb"     # Disk space for persisted messages
+
+# -------------------------
+# TLS (Encryption)
+# -------------------------
+nats_tls_enable: false
+nats_tls_cert_file: "{{ nats_tls_dir }}/server-cert.pem"
+nats_tls_key_file: "{{ nats_tls_dir }}/server-key.pem"
+nats_tls_ca_file: "{{ nats_tls_dir }}/ca.pem"
+
+# -------------------------
+# Clustering
+# -------------------------
+nats_cluster_enable: true
+nats_cluster_name: "nats-cluster"
+nats_cluster_routes: "{{ groups['nats_servers'] | reject('equalto', inventory_hostname) | map('extract', hostvars, 'ansible_host') | map('regex_replace', '^(.*)$', 'nats://\\1:6222') | list }}"  # e.g. ["nats://10.0.0.2:6222", "nats://10.0.0.3:6222"]
+
+# -------------------------
+# Firewall
+# -------------------------
+nats_manage_firewall: true
+nats_allowed_subnet: "0.0.0.0/0"
+
+# -------------------------
+# Logging
+# -------------------------
+nats_log_file: "{{ nats_log_path }}/nats.log"
+nats_debug: false
+nats_trace: false
+
+# -------------------------
+# NATS CLI
+# -------------------------
+# Install the NATS CLI (`nats`) on target hosts
+nats_cli_install: true
+# Pin the CLI version; override as needed
+nats_cli_version: "0.1.4"
+# Installation path for the `nats` binary
+nats_cli_install_path: "/usr/local/bin/nats"
+# Map system architectures to NATS CLI release arch names
+nats_cli_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+  armv7l: armv7
+  armv6l: armv6
+  i386: 386
+  i686: 386
