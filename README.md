@@ -156,5 +156,3 @@ nats_cluster_routes:
 This repository includes a Molecule scenario under `molecule/default`. It targets Docker and may reference an internal base image. Replace the image in `molecule/default/molecule.yml` with a public systemd-enabled image if you want to run locally.
 
 ### License
-
-Innosoft.sa
